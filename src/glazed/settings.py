@@ -33,6 +33,7 @@ class View:
     lens: float = 50.0  # mm; shorter = stronger perspective
     waypoints: str | None = None  # JSON camera path that replaces the orbit
     best: bool = False  # replace azim with the one that hides the least surface
+    fit: str = "all"  # animated files: frame every frame ("all") or the first ("first")
 
 
 @dataclass

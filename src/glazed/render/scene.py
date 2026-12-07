@@ -46,9 +46,10 @@ class Scene:
             asset.paint(cmap, vmin, vmax)
 
 
-def build_scene(specs: list[AssetSpec], every: int = 1) -> Scene:
+def build_scene(specs: list[AssetSpec], every: int = 1, fit: str = "all") -> Scene:
     """With an animated file, the bounds, and so the floor and the framing, cover every
-    rendered frame, from the file's frame range in steps of `every`."""
+    rendered frame, from the file's frame range in steps of `every`, or with `fit` "first"
+    only the first."""
     reset()
     root = new_object("scene")
     assets = [load_asset(spec, root) for spec in specs]
@@ -59,7 +60,7 @@ def build_scene(specs: list[AssetSpec], every: int = 1) -> Scene:
         print(f"[i] animated: frames {scene.frame_start}-{scene.frame_end}, "
               f"{len(frames)} of them at every {every}")
 
-    moving = [corners(assets, frame) for frame in frames[1:]]
+    moving = [corners(assets, frame) for frame in frames[1:]] if fit == "all" else []
     if frames:
         bpy.context.scene.frame_set(frames[0])
     bpy.context.view_layer.update()

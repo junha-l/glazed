@@ -57,6 +57,9 @@ def build_parser() -> argparse.ArgumentParser:
                    help="mm; shorter = stronger perspective")
     g.add_argument("--waypoints",
                    help='camera path JSON {"eye": [[x, y, z], ...], "target": [...], "loop": true}')
+    g.add_argument("--fit", choices=("all", "first"), default=View.fit,
+                   help="animated files: fit the framing and floor to every frame, or to the "
+                        "first only, e.g. when something flies far away later")
 
     g = p.add_argument_group("animation")
     g.add_argument("--frames", type=int, default=Animation.frames,
@@ -160,7 +163,7 @@ def main(argv=None) -> None:
         lighting=Lighting(key=args.key, ambient=args.ambient, key_azim=args.key_azim,
                           key_elev=args.key_elev),
         view=View(azim=args.azim, elev=args.elev, distance=args.distance, lens=args.lens,
-                  waypoints=args.waypoints, best=args.best_view),
+                  waypoints=args.waypoints, best=args.best_view, fit=args.fit),
         animation=Animation(frames=args.frames, every=args.every, fps=args.fps, turns=args.turns,
                             elev_amp=args.elev_amp, dolly=args.dolly, ease=args.ease,
                             gif_width=args.gif_width, keep_frames=args.keep_frames),

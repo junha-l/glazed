@@ -812,14 +812,23 @@ async function usdFile(o) {  // read by Blender's importer on the server: render
     const index = take(Uint32Array, p.triangles * 3);
     const shapes = take(Float32Array, p.shapes * p.vertices * 3);
     const matrices = take(Float32Array, Math.max(fileFrames.length, 1) * 16);
+    const uv = p.texture ? take(Float32Array, p.vertices * 2) : null;
     const geometry = new THREE.BufferGeometry();
     geometry.setIndex(new THREE.BufferAttribute(index, 1));
     geometry.setAttribute("position", new THREE.BufferAttribute(shapes.slice(0, p.vertices * 3), 3));
     if (o.smooth) geometry.computeVertexNormals();
-    const color = o.color === "original"
-      ? new THREE.Color().setRGB(...p.color, THREE.LinearSRGBColorSpace) : o.color;
+    let color = o.color, map = null;
+    if (o.color === "original" && uv) {  // the image of the material's base colour, as Cycles shows it
+      geometry.setAttribute("uv", new THREE.BufferAttribute(uv, 2));
+      color = "white";
+      map = new THREE.TextureLoader().load(p.texture);
+      map.colorSpace = THREE.SRGBColorSpace;
+      map.wrapS = map.wrapT = THREE.RepeatWrapping;
+    } else if (o.color === "original") {
+      color = new THREE.Color().setRGB(...p.color, THREE.LinearSRGBColorSpace);
+    }
     const mesh = new THREE.Mesh(geometry, new THREE.MeshLambertMaterial({
-      color, side: THREE.DoubleSide, flatShading: !o.smooth }));
+      color, map, side: THREE.DoubleSide, flatShading: !o.smooth }));
     mesh.castShadow = mesh.receiveShadow = true;
     mesh.matrixAutoUpdate = false;  // each frame's matrix comes from the file
     mesh.frustumCulled = p.shapes === 1;  // a deforming mesh outgrows its first bounds

@@ -32,7 +32,7 @@ def render(specs: list[AssetSpec], out: str = "outs/render", modes=("still",),
     view, animation, colormap = view or View(), animation or Animation(), colormap or Colormap()
     video = not VIDEO_MODES.isdisjoint(modes)
 
-    scene = build_scene(specs, animation.every)
+    scene = build_scene(specs, animation.every, view.fit)
     # An animated file sets the video's length, one frame per rendered frame of the file.
     frames = scene.frames if video else scene.frames[:1]
     poses = camera_poses(scene, view, animation,
