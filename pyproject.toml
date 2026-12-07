@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "glazed"
-version = "0.1.0"
+version = "0.2.0"
 description = "Studio-lit Blender Cycles renders of point clouds, meshes, and scenes mixing both."
 readme = "README.md"
 license = "MIT"

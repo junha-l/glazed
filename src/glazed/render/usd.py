@@ -8,6 +8,7 @@ every frame, and its vertices on every frame when the mesh itself deforms.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from pathlib import Path
 
 import bpy
 import numpy as np
@@ -26,16 +27,19 @@ class Part:
     triangles: np.ndarray  # (T, 3) uint32
     positions: np.ndarray  # (F, V, 3) float32: every frame when it deforms, else one
     matrices: np.ndarray  # (F, 4, 4) float32 object-to-file transforms per frame, row-major
+    texture: str | None = None  # image file of its material's base colour, for --color original
+    texcoords: np.ndarray | None = None  # (V, 2) float32 where each vertex is in `texture`
 
 
 @dataclass
 class UsdFile:
     parts: list[Part]
     corners: np.ndarray  # (K, 3) parts' bounding box corners after the first frame, as
-                         # scene.build_scene adds them, so the preview frames the same way
+                         # scene.build_scene adds them, so the preview frames the same way;
+                         # none with fit "first"
 
 
-def load_usd(paths: list[str], every: int) -> tuple[list[int], list[UsdFile]]:
+def load_usd(paths: list[str], every: int, fit: str = "all") -> tuple[list[int], list[UsdFile]]:
     """The frames a video would play (empty when nothing moves) and each file's meshes.
 
     The files share one Blender scene, as in a render, so the last one imported
@@ -49,7 +53,7 @@ def load_usd(paths: list[str], every: int) -> tuple[list[int], list[UsdFile]]:
               if any(animated) else [])
 
     depsgraph = bpy.context.evaluated_depsgraph_get()
-    triangles, matrices, positions = {}, {}, {}
+    triangles, matrices, positions, textures = {}, {}, {}, {}
     corners = [[] for _ in paths]
     for i, frame in enumerate(frames or [timeline.frame_current]):
         timeline.frame_set(frame)
@@ -59,19 +63,69 @@ def load_usd(paths: list[str], every: int) -> tuple[list[int], list[UsdFile]]:
                 if i == 0:
                     triangles[obj], first = evaluated_mesh(obj, depsgraph)
                     positions[obj] = [first]
+                    if texture := texture_file(obj):
+                        textures[obj] = texture, *split_at_seams(triangles[obj], corner_uv(obj, depsgraph))
                 elif moving and obj.modifiers:  # a mesh cache or a skeleton deforms it
                     positions[obj].append(evaluated_mesh(obj, depsgraph)[1])
-                if i > 0 and moving:
+                if i > 0 and moving and fit == "all":
                     file_corners.append(world_corners(obj))
 
-    files = [UsdFile([Part(obj.name, material_color(obj), triangles[obj],
-                           steady(obj.name, positions[obj]), np.stack(matrices[obj]))
+    files = [UsdFile([part(obj, triangles[obj], steady(obj.name, positions[obj]),
+                           np.stack(matrices[obj]), textures.get(obj))
                       for obj in objects],
                      np.concatenate(file_corners or [np.empty((0, 3))]))
              for objects, file_corners in zip(meshes, corners)]
     if frames:
         timeline.frame_set(frames[0])
     return frames, files
+
+
+def part(obj: bpy.types.Object, triangles: np.ndarray, positions: np.ndarray,
+         matrices: np.ndarray, texture: tuple | None) -> Part:
+    """The object's Part; `texture` is None or its image file with split_at_seams' result."""
+    if texture is None:
+        return Part(obj.name, material_color(obj), triangles, positions, matrices)
+    path, triangles, original, texcoords = texture
+    return Part(obj.name, material_color(obj), triangles, positions[:, original], matrices,
+                path, texcoords)
+
+
+def texture_file(obj: bpy.types.Object) -> str | None:
+    """The image file on disk that colours the base of the object's material, if any."""
+    material = obj.active_material
+    if not obj.data.uv_layers or material is None or material.node_tree is None:
+        return None
+    for node in material.node_tree.nodes:
+        if node.type == 'BSDF_PRINCIPLED' and node.inputs["Base Color"].links:
+            source = node.inputs["Base Color"].links[0].from_node
+            if source.type == 'TEX_IMAGE' and source.image and source.image.source == 'FILE':
+                path = Path(source.image.filepath_from_user())
+                return str(path) if path.is_file() else None
+    return None
+
+
+def corner_uv(obj: bpy.types.Object, depsgraph) -> np.ndarray:
+    """(T, 3, 2) texture coordinates of each triangle's corners, after modifiers."""
+    evaluated = obj.evaluated_get(depsgraph)
+    mesh = evaluated.to_mesh()
+    try:
+        mesh.calc_loop_triangles()
+        loops = np.empty(len(mesh.loop_triangles) * 3, dtype=np.int32)
+        mesh.loop_triangles.foreach_get("loops", loops)
+        uv = np.empty(len(mesh.loops) * 2, dtype=np.float32)
+        mesh.uv_layers.active.data.foreach_get("uv", uv)
+    finally:
+        evaluated.to_mesh_clear()
+    return uv.reshape(-1, 2)[loops].reshape(-1, 3, 2)
+
+
+def split_at_seams(triangles: np.ndarray, uv: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Triangles over vertices of one texture coordinate each, copying a vertex whose corners
+    differ in `uv`; the original vertex of each, and its texture coordinates."""
+    corners = np.c_[triangles.reshape(-1), uv.reshape(-1, 2)].astype(np.float64)
+    unique, inverse = np.unique(corners, axis=0, return_inverse=True)
+    return (inverse.reshape(-1, 3).astype(np.uint32), unique[:, 0].astype(np.int64),
+            unique[:, 1:].astype(np.float32))
 
 
 def evaluated_mesh(obj: bpy.types.Object, depsgraph) -> tuple[np.ndarray, np.ndarray]:

@@ -74,8 +74,9 @@ is optional and defaults to the orbit's centre.
 A USD file with animation, such as a simulation replay, plays in video modes: one
 video frame per frame of the file, so the file sets the length instead of
 `--frames`. `--every 2` renders every 2nd frame. A 60 fps file then plays in real
-time at the default `--fps 30`. The floor and framing cover the whole animation.
-A still renders the first frame.
+time at the default `--fps 30`. The floor and framing cover the whole animation;
+`--fit first` fits them to the first frame instead, for a replay in which something
+flies far away later, such as an object a grasp drops. A still renders the first frame.
 
 ```bash
 glazed examples/grasp.usd --mode mp4 --every 2 --turns 0 --best-view --color original \
@@ -83,7 +84,8 @@ glazed examples/grasp.usd --mode mp4 --every 2 --turns 0 --best-view --color ori
 ```
 
 `--turns 0` keeps the camera still. `--color original` keeps the file's own
-materials. `--best-view` picks the view, as below.
+materials; the preview shows each mesh in its material's colour, or in the image that
+colours its base. `--best-view` picks the view, as below.
 
 ## Best view
 

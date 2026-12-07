@@ -46,7 +46,7 @@ class Preview:
                        if Path(spec.path).suffix.lower() in POINT_CLOUD_SUFFIXES}
         self.frames, self.usd = read_usd({i: spec.path for i, spec in enumerate(specs)
                                           if Path(spec.path).suffix.lower() in USD_SUFFIXES},
-                                         args.every)
+                                         args.every, args.fit)
         self.scene = {
             "objects": [self.describe(i, spec) for i, spec in enumerate(specs)],
             "options": {key: getattr(args, key) for key in CONTROLS},
@@ -73,7 +73,9 @@ class Preview:
             entry.update(url=f"usd/{i}", corners=len(usd.corners), parts=[
                 {"name": part.name, "color": [round(c, 4) for c in part.color],
                  "triangles": len(part.triangles), "vertices": part.positions.shape[1],
-                 "shapes": len(part.positions)} for part in usd.parts])
+                 "shapes": len(part.positions),
+                 "texture": f"texture/{i}/{j}" if part.texture else None}
+                for j, part in enumerate(usd.parts)])
         else:
             entry["url"] = f"files/{i}/{quote(file.name)}"
         return entry
@@ -105,7 +107,7 @@ class Preview:
             return Path(tmp, "preview.png").read_bytes()
 
 
-def read_usd(paths: dict[int, str], every: int) -> tuple[list[int], dict]:
+def read_usd(paths: dict[int, str], every: int, fit: str) -> tuple[list[int], dict]:
     """The frames a video plays (empty when nothing moves) and each entry's UsdFile."""
     if not paths:
         return [], {}
@@ -115,7 +117,7 @@ def read_usd(paths: dict[int, str], every: int) -> tuple[list[int], dict]:
         raise ValueError(f"{next(iter(paths.values()))}: the preview reads USD files with "
                          f"Blender's bpy ({err}). Start it from the render environment: "
                          "pip install 'glazed[render]'") from err
-    frames, files = load_usd(list(paths.values()), every)
+    frames, files = load_usd(list(paths.values()), every, fit)
     if frames:
         print(f"[i] animated: frames {frames[0]}-{frames[-1]}, {len(frames)} of them at every "
               f"{every}", flush=True)
@@ -124,10 +126,12 @@ def read_usd(paths: dict[int, str], every: int) -> tuple[list[int], dict]:
 
 def usd_bytes(usd) -> bytes:
     """A UsdFile as the page reads it, in order: for each part its triangles (uint32),
-    its vertices for each shape, and its matrix for each frame (column-major, as three.js
-    wants), then the bounding box corners (float32)."""
+    its vertices for each shape, its matrix for each frame (column-major, as three.js
+    wants) and, with a texture, its texture coordinates, then the bounding box corners
+    (float32)."""
     blocks = [array for part in usd.parts
-              for array in (part.triangles, part.positions, part.matrices.transpose(0, 2, 1))]
+              for array in (part.triangles, part.positions, part.matrices.transpose(0, 2, 1),
+                            *([part.texcoords] if part.texture else []))]
     blocks.append(usd.corners.astype(np.float32))
     return b"".join(np.ascontiguousarray(block).tobytes() for block in blocks)
 
@@ -163,6 +167,9 @@ def make_handler(preview: Preview) -> type[BaseHTTPRequestHandler]:
                     self.send(preview.clouds[int(rest)].tobytes(), "application/octet-stream")
                 elif route == "usd":
                     self.send(usd_bytes(preview.usd[int(rest)]), "application/octet-stream")
+                elif route == "texture" and (file := texture(preview, rest)):
+                    kind = mimetypes.guess_type(file.name)[0] or "application/octet-stream"
+                    self.send(file.read_bytes(), kind)
                 elif route == "files" and (file := preview.file(*parse_file(rest))):
                     kind = mimetypes.guess_type(file.name)[0] or "application/octet-stream"
                     self.send(file.read_bytes(), kind)
@@ -200,6 +207,13 @@ def make_handler(preview: Preview) -> type[BaseHTTPRequestHandler]:
             pass
 
     return Handler
+
+
+def texture(preview: Preview, rest: str) -> Path | None:
+    """The image file of a USD entry's part, from `rest` as "<entry>/<part>"."""
+    entry, _, part = rest.partition("/")
+    path = preview.usd[int(entry)].parts[int(part)].texture
+    return Path(path) if path else None
 
 
 def parse_file(rest: str) -> tuple[int, str]:
